@@ -1,0 +1,86 @@
+name: Publish to npm
+
+on:
+    push:
+        tags: ['v*']
+
+permissions:
+    contents: read
+
+concurrency:
+    group: favigen-npm-publish
+    cancel-in-progress: false
+
+jobs:
+    release:
+        if: github.repository == 'josh-hemphill/favigen' && github.event.created && !github.event.deleted
+        runs-on: ubuntu-latest
+        steps:
+            - name: Require a stable tag at the latest branch tip
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+                  test "$(gh api "repos/$GITHUB_REPOSITORY/commits/latest" --jq .sha)" = "$GITHUB_SHA"
+                  gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" --jq .content |
+                    base64 -d | jq -e --arg tag "$GITHUB_REF_NAME" '
+                      .name == "@jo-hemphill/favigen" and ("v" + .version) == $tag'
+
+    test:
+        needs: release
+        uses: ./.github/workflows/test.yml
+
+    publish:
+        needs: test
+        runs-on: ubuntu-latest
+        environment: npm
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: 24
+                  package-manager-cache: false
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: favigen-package
+                  digest-mismatch: error
+            - name: Verify and publish the tested package with npm trusted publishing
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  version="${GITHUB_REF_NAME#v}"
+                  package="./jo-hemphill-favigen-$version.tgz"
+                  test "$(sha256sum -- "${package#./}")" = "$(cat SHA256SUMS)"
+                  tar -xOzf "$package" package/package.json | jq -e --arg version "$version" '
+                    .name == "@jo-hemphill/favigen" and .version == $version and
+                    .publishConfig.registry == "https://registry.npmjs.org/" and .publishConfig.access == "public"'
+
+                  # Fail closed on registry errors, duplicate versions and latest downgrades.
+                  curl -fsS 'https://registry.npmjs.org/@jo-hemphill%2ffavigen' |
+                    jq -e --arg version "$version" '
+                      .name == "@jo-hemphill/favigen" and (.versions | type == "object") and
+                      (.versions | has($version) | not) and
+                      ((."dist-tags".latest | split(".") | map(tonumber)) < ($version | split(".") | map(tonumber)))'
+
+                  npm publish "$package" --ignore-scripts --access public --dry-run
+                  npm publish "$package" --ignore-scripts --access public --provenance
+            - name: Verify the public registry digest and latest tag
+              timeout-minutes: 10
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  version="${GITHUB_REF_NAME#v}"
+                  integrity="sha512-$(openssl dgst -sha512 -binary "jo-hemphill-favigen-$version.tgz" | openssl base64 -A)"
+                  # npm can accept a publish before its public metadata is available.
+                  for attempt in {1..30}; do
+                    if curl -fsS 'https://registry.npmjs.org/@jo-hemphill%2ffavigen' |
+                      jq -e --arg version "$version" --arg integrity "$integrity" '
+                        ."dist-tags".latest == $version and .versions[$version].dist.integrity == $integrity'; then
+                      exit 0
+                    fi
+                    sleep 15
+                  done
+                  echo "::error::Publish was accepted. Check npm before retrying."
+                  exit 1
