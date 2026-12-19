@@ -9,9 +9,11 @@
 		"noUnusedLocals": true,
 		"resolveJsonModule": true,
 		"esModuleInterop": true,
+		"rootDir": ".",
 		"outDir": "dist",
 		"lib": [
-			"esnext"
+			"esnext",
+			"dom"
 		],
 		"types": [
 			"jest",

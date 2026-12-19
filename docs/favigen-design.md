@@ -1,5 +1,7 @@
 # Favigen library design proposal
 
+> Historical proposal. See the [README](../README.md) for current installation and usage.
+
 One SVG or PNG logo should produce useful browser and home-screen icons with a single plugin option. Favigen should also expose the icon plan, rendered bytes, and final asset information as separate stages. A Vite plugin can cache and publish the assets, while another plugin can use the same records to assemble a PWA manifest.
 
 ## Starting point

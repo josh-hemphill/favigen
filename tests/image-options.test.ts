@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { Jimp, JimpMime, ResizeStrategy } from 'jimp';
 import { Favigen, favigen } from '../src/index.js';
 import { makeLogoBuffer, onlyIcons, readPngSize } from './helpers.js';
@@ -42,7 +43,7 @@ describe('image conversion options', () => {
 		expect(image?.getWidth()).toBe(64);
 		expect(await image?.getBufferAsync(JimpMime.png)).toBeInstanceOf(Buffer);
 
-		const afterCreate = jest.fn();
+		const afterCreate = jest.fn<(icon: { contents: Buffer }) => void>();
 		await generator.getIcons(afterCreate, (clone, _definition, render) => {
 			expect(clone.greyscale().resize(12, 8).contain(16, 16, ResizeStrategy.NEAREST_NEIGHBOR).getHeight()).toBe(16);
 			expect(clone.resize(12, 8).contain(16, 16, 0).rotate(90).getWidth()).toBe(16);

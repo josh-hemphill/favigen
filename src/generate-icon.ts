@@ -1,4 +1,4 @@
-import { HorizontalAlign, Jimp, JimpMime, ResizeStrategy, VerticalAlign } from 'jimp';
+import { HorizontalAlign, Jimp, JimpMime, PNGColorType, ResizeStrategy, VerticalAlign } from 'jimp';
 import { legacyImage } from './legacy-image.js';
 import type { LegacyImage } from './legacy-image.js';
 import { IconSize, ResolvedOptions } from './defaults.js';
@@ -63,5 +63,5 @@ export async function generateIcon (
 		});
 	}
 
-	return canvas.getBuffer(JimpMime.png);
+	return canvas.getBuffer(JimpMime.png, { colorType: PNGColorType.COLOR_ALPHA });
 }

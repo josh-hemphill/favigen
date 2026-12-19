@@ -1,7 +1,9 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import sharp from 'sharp';
+import { jest } from '@jest/globals';
+import webp from '@jimp/wasm-webp';
+import { Jimp, JimpMime, PNGColorType } from 'jimp';
 import {
 	bindIcons, buildBasicManifest, createDiskCache, createMemoryCache, iconTags,
 	manifestIcons, planIcons, prepareSource, renderIcon, renderIcons,
@@ -17,9 +19,15 @@ const wideSvg = Buffer.from(
 );
 
 async function pixels (bytes: Uint8Array) {
-	const { data, info } = await sharp(bytes).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-	return { width: info.width, height: info.height, at: (x: number, y: number) =>
-		[...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)] };
+	const { bitmap: { data, width, height } } = await Jimp.fromBuffer(bytes);
+	return { width, height, at: (x: number, y: number) =>
+		[...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)] };
+}
+
+function stripedRaster () {
+	const img = new Jimp({ width: 16, height: 4, color: '#ff0000' });
+	img.composite(new Jimp({ width: 8, height: 4, color: '#00ff00' }), 8, 0);
+	return img;
 }
 
 describe('staged Favigen API', () => {
@@ -36,8 +44,9 @@ describe('staged Favigen API', () => {
 			const offset = ico.readUInt32LE(entry + 12);
 			const length = ico.readUInt32LE(entry + 8);
 			expect(ico[entry]).toBe(size);
-			await expect(sharp(ico.subarray(offset, offset + length)).metadata())
-				.resolves.toMatchObject({ format: 'png', width: size, height: size, channels: 4 });
+			const frame = ico.subarray(offset, offset + length);
+			expect(frame[25]).toBe(PNGColorType.COLOR_ALPHA);
+			await expect(Jimp.fromBuffer(frame)).resolves.toMatchObject({ mime: JimpMime.png, width: size, height: size });
 		}
 	});
 
@@ -55,10 +64,10 @@ describe('staged Favigen API', () => {
 			const length = ico.readUInt32LE(entry + 8);
 			const frame = ico.subarray(offset, offset + length);
 			expect(ico.readUInt16LE(entry + 6)).toBe(32);
-			await expect(sharp(frame).metadata()).resolves.toMatchObject({ channels: 4, hasAlpha: true });
+			expect(frame[25]).toBe(PNGColorType.COLOR_ALPHA);
 			expect((await pixels(frame)).at(0, 0)).toEqual([18, 52, 86, 255]);
 		}
-		await expect(sharp(png.bytes).metadata()).resolves.toMatchObject({ channels: 3, hasAlpha: false });
+		expect(png.bytes[25]).toBe(PNGColorType.COLOR);
 	});
 
 	it('rasterizes detail at target resolution and keeps maskable artwork inside the safe zone', async () => {
@@ -73,9 +82,9 @@ describe('staged Favigen API', () => {
 		expect(mask.at(95, 0)).toEqual([255, 255, 255, 255]);
 		expect(mask.at(95, 96)).toEqual([255, 0, 0, 255]);
 
-		const filledSquare = await prepareSource(await sharp({
-			create: { width: 32, height: 32, channels: 3, background: '#ff0000' },
-		}).png().toBuffer());
+		const filledSquare = await prepareSource(
+			await new Jimp({ width: 32, height: 32, color: '#ff0000' }).getBuffer(JimpMime.png),
+		);
 		const squarePlan = planIcons(filledSquare, { profile: 'pwa', ids: ['app.maskable.192'] });
 		const square = await pixels((await renderIcon(squarePlan, 'app.maskable.192')).bytes);
 		for (let y = 0; y < square.height; y++) {
@@ -88,7 +97,7 @@ describe('staged Favigen API', () => {
 
 	it('retains width by default and clips off-center cover to the padded box', async () => {
 		const source = await prepareSource(wideSvg);
-		const raster = await prepareSource(await sharp(wideSvg).png().toBuffer());
+		const raster = await prepareSource(await stripedRaster().getBuffer(JimpMime.png));
 		for (const artwork of [source, raster]) {
 			const defaultIcon = await pixels((await renderIcon(planIcons(artwork), 'favicon.32')).bytes);
 			expect(defaultIcon.at(0, 12)).toEqual([255, 0, 0, 255]);
@@ -108,10 +117,9 @@ describe('staged Favigen API', () => {
 	});
 
 	it('trims only transparent margins when requested and accepts per-role artwork', async () => {
-		const png = await sharp({
-			create: { width: 16, height: 16, channels: 4, background: '#00000000' },
-		}).composite([{ input: { create: { width: 4, height: 4, channels: 4, background: '#00ff00' } }, left: 4, top: 4 }])
-			.png().toBuffer();
+		const canvas = new Jimp({ width: 16, height: 16, color: 0 });
+		canvas.composite(new Jimp({ width: 4, height: 4, color: '#00ff00' }), 4, 4);
+		const png = await canvas.getBuffer(JimpMime.png);
 		const artwork = await prepareSource(png);
 		const plan = planIcons(await prepareSource(svg), {
 			variants: { favicon: { source: artwork, trim: true, resample: 'nearest' } },
@@ -123,24 +131,29 @@ describe('staged Favigen API', () => {
 	});
 
 	it('applies JPEG orientation before crop and accepts static WebP', async () => {
-		const jpeg = await sharp(wideSvg).jpeg({ quality: 100 }).withMetadata({ orientation: 6 }).toBuffer();
+		const unrotated = await stripedRaster().getBuffer(JimpMime.jpeg, { quality: 100, chromaSubsampling: '4:4:4' });
+		// APP1 EXIF segment with a single orientation tag (6, rotate 90 degrees clockwise).
+		const exif = Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000', 'hex');
+		const jpeg = Buffer.concat([unrotated.subarray(0, 2), exif, unrotated.subarray(2)]);
 		const oriented = await prepareSource(jpeg);
 		expect(oriented).toMatchObject({ format: 'jpeg', width: 4, height: 16 });
 		const plan = planIcons(oriented, { render: { crop: [0, 0, 1, 0.5] } });
 		const color = (await pixels((await renderIcon(plan, 'favicon.32')).bytes)).at(16, 12);
 		expect(color[0]).toBeGreaterThan(200);
 		expect(color[1]).toBeLessThan(40);
-		const webp = await sharp(wideSvg).webp().toBuffer();
-		await expect(prepareSource(webp)).resolves.toMatchObject({ format: 'webp', width: 16, height: 4 });
+		const webpBytes = await webp().encode(stripedRaster().bitmap);
+		const webpSource = await prepareSource(webpBytes);
+		expect(webpSource).toMatchObject({ format: 'webp', width: 16, height: 4 });
+		const webpIcon = await pixels((await renderIcon(planIcons(webpSource), 'favicon.32')).bytes);
+		expect(webpIcon.at(2, 16)[0]).toBeGreaterThan(200);
+		expect(webpIcon.at(29, 16)[1]).toBeGreaterThan(200);
 	});
 
 	it('rejects external SVG resources and empty raster artwork', async () => {
 		await expect(prepareSource(Buffer.from(
 			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><use href="https://example.com/a.svg#mark"/></svg>',
 		))).rejects.toThrow(/same file/);
-		const empty = await sharp({
-			create: { width: 8, height: 8, channels: 4, background: '#00000000' },
-		}).png().toBuffer();
+		const empty = await new Jimp({ width: 8, height: 8, color: 0 }).getBuffer(JimpMime.png);
 		await expect(prepareSource(empty)).rejects.toThrow(/fully transparent/);
 	});
 
@@ -162,11 +175,23 @@ describe('staged Favigen API', () => {
 	});
 
 	it('rejects incompletely decoded opaque raster sources during preparation', async () => {
-		const raw = Buffer.from(Array.from({ length: 128 * 128 * 3 }, (_, i) => (i * 31 ^ i >> 3) & 255));
-		const full = await sharp(raw, { raw: { width: 128, height: 128, channels: 3 } }).jpeg().toBuffer();
+		const data = Buffer.from(Array.from({ length: 128 * 128 * 4 }, (_, i) => i % 4 === 3 ? 255 : (i * 31 ^ i >> 3) & 255));
+		const full = await new Jimp({ data, width: 128, height: 128 }).getBuffer(JimpMime.jpeg);
 		const truncated = full.subarray(0, Math.floor(full.length / 2));
-		await expect(sharp(truncated).metadata()).resolves.toMatchObject({ width: 128, height: 128 });
 		await expect(prepareSource(truncated)).rejects.toThrow(/Could not prepare image bytes/);
+	});
+
+	it('rejects over-budget raster headers before decoding and rejects animated WebP', async () => {
+		const png = await new Jimp({ width: 1, height: 1, color: '#123456' }).getBuffer(JimpMime.png);
+		png.writeUInt32BE(10_000, 16);
+		png.writeUInt32BE(10_000, 20);
+		await expect(prepareSource(png)).rejects.toThrow(/Invalid source dimensions/);
+
+		const webpBytes = await webp().encode(stripedRaster().bitmap);
+		const animation = Buffer.from('VP8X\n\0\0\0\x02\0\0\0\x0f\0\0\x03\0\0', 'latin1');
+		const animated = Buffer.concat([webpBytes.subarray(0, 12), animation, webpBytes.subarray(12)]);
+		animated.writeUInt32LE(animated.length - 8, 4);
+		await expect(prepareSource(animated)).rejects.toThrow(/Animated images are unsupported/);
 	});
 
 	it('applies backpressure to concurrent image work over the memory or job budget', async () => {

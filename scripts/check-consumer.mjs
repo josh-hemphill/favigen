@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { planIcons, prepareSource, renderIcons } from '@jo-hemphill/favigen';
+const require = createRequire(import.meta.url);
+assert.throws(() => require('@jo-hemphill/favigen'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
+const art = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>');
+const icons = await renderIcons(planIcons(await prepareSource(art), { ids: ['favicon.ico', 'favicon.32'] }));
+const ico = Buffer.from(icons[0].bytes);
+assert.equal(ico.readUInt16LE(2), 1);
+assert.equal(ico.readUInt16LE(4), 3);
+assert.equal(Buffer.from(icons[1].bytes).readUInt32BE(16), 32);

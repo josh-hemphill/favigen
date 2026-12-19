@@ -2,28 +2,25 @@
 
 Favigen turns one SVG or raster logo into favicon and app icon assets. Build tools can inspect the plan, render selected assets, and bind the emitted filenames and URLs before generating HTML tags or handing icon entries to a manifest provider.
 
-Install from the GitHub release or build a tarball from this repository.
+Favigen 2 is ESM-only and requires Node.js 22.12 or newer. Use `import` in an ES module, or `await import('@jo-hemphill/favigen')` from asynchronous CommonJS code.
+
+Install from the npm registry with either package manager.
 
 ```sh
-npm install https://github.com/josh-hemphill/favigen/releases/download/v1.2.1/favigen-1.2.1.tgz
+pnpm add @jo-hemphill/favigen
+npm install @jo-hemphill/favigen
 ```
 
-You can use `pnpm add` with the same release URL. To build from source, use Node.js 22.18 or later in the 22.x line, or Node.js 24 or newer, and the pnpm version in `package.json`. Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm pack`.
+Jimp handles raster processing, and WebAssembly codecs handle SVG and WebP. A standard install includes the codecs and needs no platform-specific image addons.
 
-## Native and WebAssembly installs
+When migrating from 1.x, replace the GitHub tarball dependency and imports with `@jo-hemphill/favigen`. Rebuild cached icons because the new renderer can change image bytes and content hashes.
 
-The default install uses Sharp's prebuilt native runtime when it is available. If your build environment cannot load platform-specific addons, a standalone npm consumer can install the same library with Sharp's WebAssembly runtime.
-
-```sh
-npm install --omit=optional --ignore-scripts ./favigen-1.2.1.tgz @img/sharp-wasm32@0.35.5
-```
-
-With pnpm, use `pnpm add --no-optional --ignore-scripts ./favigen-1.2.1.tgz @img/sharp-wasm32@0.35.5`. Run either command in a clean, dedicated build-tools install and match the WebAssembly package version to the installed Sharp version. The flags affect the whole install, including optional addons and lifecycle scripts required by unrelated packages. The WebAssembly runtime requires Node worker threads. It supports Favigen's outlined-text SVG subset as well as static PNG, JPEG and WebP input. Native and WebAssembly installs can produce different PNG bytes, and Favigen keys their render caches separately. [Sharp WebAssembly installation](https://sharp.pixelplumbing.com/install/#webassembly)
+To build from source, use Node.js 22.18 or later in the 22.x line, or Node.js 24 or newer, and the pnpm version in `package.json`. Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm pack`.
 
 ## Generate icons from one source
 
 ```ts
-import { bindIcons, iconTags, planIcons, prepareSource, renderIcons } from 'favigen';
+import { bindIcons, iconTags, planIcons, prepareSource, renderIcons } from '@jo-hemphill/favigen';
 
 const source = await prepareSource('./assets/logo.svg');
 const plan = planIcons(source);
@@ -65,4 +62,4 @@ const plan = planIcons(source, {
 - `bindIcons` strips the binary payload from the published records and attaches actual bundle names and URLs. Rebind the same rendered icons for each deployment or manifest location.
 - `manifestIcons(publication)` builds app icon entries for your manifest provider. `buildBasicManifest(publication, options)` returns an optional basic manifest payload. The caller owns file emission and the manifest link. Use `manifestUrl` and `urlStyle: 'relative'` for links relative to a nested manifest, and set `appUrl` when the app and asset deployment bases differ.
 
-The draft `Favigen` class and one-shot `favigen(source, options)` entry point remain available for existing callers. The legacy image hook uses Jimp 1. It still accepts positional `resize` and `contain`, along with `getBufferAsync`, `getWidth`, and `getHeight`. For other Jimp methods, see the [Jimp 1 migration guide](https://jimp-dev.github.io/jimp/guides/migrate-to-v1/). The staged API above is the SVG and incremental rendering entry point. See the [design proposal](docs/favigen-design.md) for the Vite adapter, release sequence, and validation plan.
+The draft `Favigen` class and one-shot `favigen(source, options)` entry point remain available. The legacy image hook uses Jimp 2 and accepts positional `resize` and `contain`, along with `getBufferAsync`, `getWidth`, and `getHeight`. See the [Jimp 2 migration guide](https://jimp-dev.github.io/jimp/guides/migrate-to-v2/) for other image methods. Use the staged API for SVG and incremental rendering. See the [design proposal](docs/favigen-design.md) for the Vite adapter and validation plan.

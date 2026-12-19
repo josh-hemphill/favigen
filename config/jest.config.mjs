@@ -1,12 +1,11 @@
-module.exports = {
+export default {
 	rootDir: '..',
 	testEnvironment: 'node',
 	testMatch: ['<rootDir>/tests/**/*.test.ts'],
+	extensionsToTreatAsEsm: ['.ts'],
 	moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' },
 	transform: {
-		'^.+\\.tsx?$': ['ts-jest', { tsconfig: {
-			module: 'CommonJS', moduleResolution: 'node10', ignoreDeprecations: '6.0',
-		} }],
+		'^.+\\.tsx?$': ['ts-jest', { useESM: true, tsconfig: { isolatedModules: true } }],
 	},
 	coverageReporters: ['text-summary', 'lcov'],
 };

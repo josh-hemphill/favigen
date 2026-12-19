@@ -12,8 +12,9 @@ interface ShadowOptions {
 
 type ResizeOptions = Parameters<JimpImage['resize']>[0];
 type ContainOptions = Parameters<JimpImage['contain']>[0];
-type JimpMethods = Omit<JimpImage, 'clone' | 'contain' | 'resize'>;
+type JimpMethods = Omit<JimpImage, 'clone' | 'contain' | 'resize' | 'scan'>;
 type ImageShape = Pick<JimpImage, 'bitmap' | 'width' | 'height'>;
+type ScanCallback = (x: number, y: number, index: number) => void;
 
 // Jimp's fluent methods return a base image type, while the instance keeps this wrapper.
 export type LegacyImage = {
@@ -29,13 +30,12 @@ export type LegacyImage = {
 	getWidth(): number;
 	resize(options: ResizeOptions): LegacyImage;
 	resize(width: number, height: number, mode?: ResizeStrategy): LegacyImage;
+	scan(x: number | ScanCallback, y?: number, width?: number, height?: number, callback?: ScanCallback): LegacyImage;
 	shadow(options?: ShadowOptions): LegacyImage;
 };
 
 /** Preserve the common Jimp 0 methods used via Favigen's legacy image hook. */
-export function legacyImage (input: JimpImage | Awaited<ReturnType<typeof Jimp.fromBuffer>>): LegacyImage {
-	// Both the constructor and static decoding create the same Jimp runtime class.
-	const image = input as JimpImage;
+export function legacyImage (image: JimpImage): LegacyImage {
 	const clone = image.clone.bind(image) as () => JimpImage;
 	const contain = image.contain.bind(image);
 	const resize = image.resize.bind(image);
