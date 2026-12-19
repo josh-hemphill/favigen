@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0
+## 2.0.0 (2026-11-25)
 
 - Publish on npm as `@jo-hemphill/favigen`.
 - Ship ESM and TypeScript declarations for Node.js 22.12 and newer. CommonJS callers can load Favigen with dynamic `import()`.

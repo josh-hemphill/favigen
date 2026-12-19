@@ -13,6 +13,8 @@ npm install @jo-hemphill/favigen
 
 Jimp handles raster processing, and WebAssembly codecs handle SVG and WebP. A standard install includes the codecs and needs no platform-specific image addons.
 
+When migrating from 1.x, replace the GitHub tarball dependency and imports with `@jo-hemphill/favigen`. Rebuild cached icons because the new renderer can change image bytes and content hashes.
+
 To build from source, use Node.js 22.18 or later in the 22.x line, or Node.js 24 or newer, and the pnpm version in `package.json`. Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm pack`.
 
 ## Generate icons from one source
