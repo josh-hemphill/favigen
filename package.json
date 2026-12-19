@@ -1,6 +1,6 @@
 {
 	"name": "@jo-hemphill/favigen",
-	"version": "2.0.1",
+	"version": "2.0.2",
 	"description": "Library-first favicon and web app icon generator for bundlers and other integrating applications.",
 	"type": "module",
 	"scripts": {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2
+
+- Publish the tested npm package from GitHub Actions using trusted publishing and provenance. No runtime or API changes.
+
 ## 2.0.1
 
 - Keep solid edges opaque during resizing, avoid extra pixels at decimal crop boundaries and preserve fractional SVG proportions. Corrected output can change content hashes.
