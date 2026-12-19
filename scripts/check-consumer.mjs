@@ -8,4 +8,7 @@ const icons = await renderIcons(planIcons(await prepareSource(art), { ids: ['fav
 const ico = Buffer.from(icons[0].bytes);
 assert.equal(ico.readUInt16LE(2), 1);
 assert.equal(ico.readUInt16LE(4), 3);
-assert.equal(Buffer.from(icons[1].bytes).readUInt32BE(16), 32);
+const png = Buffer.from(icons[1].bytes);
+assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+assert.equal(png.readUInt32BE(16), 32);
+assert.equal(png.readUInt32BE(20), 32);

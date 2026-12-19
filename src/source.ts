@@ -141,6 +141,30 @@ function svgCandidate (bytes: Buffer): boolean {
 	return bytes[start] === 0x3c;
 }
 
+// Resvg reports integer bitmap dimensions. Keep the original user coordinates
+// for viewBox-only artwork and viewport sizes expressed in pixels.
+function svgViewport (svg: ReturnType<typeof parseSvg>, measured: { width: number; height: number }) {
+	const box = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
+	const dimension = (axis: 'width' | 'height', index: number) => {
+		const raw = svg.getAttribute(axis)?.trim();
+		const extent = box?.length === 4 ? box[index] : undefined;
+		if (!raw) return extent ?? measured[axis];
+		const length = /^([+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|%)?$/i.exec(raw);
+		if (length) {
+			const value = Number(length[1]);
+			if (length[2] !== '%') return value;
+			if (extent !== undefined) return extent * (value / 100);
+		}
+		return measured[axis];
+	};
+	const width = dimension('width', 2);
+	const height = dimension('height', 3);
+	if (!(width > 0 && height > 0 && width <= maxPixels && height <= maxPixels && width * height <= maxPixels)) {
+		throw new Error('Invalid SVG dimensions. Use a smaller viewport or viewBox within 32 megapixels.');
+	}
+	return { width, height };
+}
+
 function assertDimensions (width: number, height: number): void {
 	if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
 		|| width <= 0 || height <= 0 || width * height > maxPixels) {
@@ -167,8 +191,8 @@ export async function prepareSource (input: IconSource): Promise<PreparedSource>
 		if (svg) {
 			const serializer = new XMLSerializer();
 			const markup = serializer.serializeToString(svg);
-			const { width, height } = await imageWork(Buffer.byteLength(markup), () => svgDimensions(markup));
-			assertDimensions(width, height);
+			const measured = await imageWork(Buffer.byteLength(markup), () => svgDimensions(markup));
+			const { width, height } = svgViewport(svg, measured);
 			svg.setAttribute('width', String(width));
 			svg.setAttribute('height', String(height));
 			svg.removeAttribute('x');
@@ -184,6 +208,13 @@ export async function prepareSource (input: IconSource): Promise<PreparedSource>
 		return await imageWork(bytes.length + metadata.width * metadata.height * 8, async () => {
 			// Validate the entire raster, and use the decoded dimensions after EXIF orientation.
 			const image = await readRaster(bytes, metadata.format);
+			if (image.iccProfile) {
+				try {
+					image.toColorSpace('srgb');
+				} catch (cause) {
+					throw new Error('Unsupported ICC color profile. Convert the artwork to sRGB before importing.', { cause });
+				}
+			}
 			const { width, height } = image;
 			assertDimensions(width, height);
 			const { format, hasAlpha } = metadata;

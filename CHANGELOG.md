@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+- Keep solid edges opaque during resizing, avoid extra pixels at decimal crop boundaries and preserve fractional SVG proportions. Corrected output can change content hashes.
+- Report unsupported ICC profiles during preparation and identify the icon that exceeds the render budget.
+- Reject conflicting icon URLs that differ only by fragment. Preserve links and query strings in emitted output.
+- Refresh render keys for codec versions and reject disk cache records stored under the wrong key.
+
 ## 2.0.0 (2026-11-25)
 
 - Publish on npm as `@jo-hemphill/favigen`.

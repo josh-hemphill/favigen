@@ -1,7 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { digest } from './source.js';
+
+function checksum (key: string, bytes: Uint8Array): Buffer {
+	return createHash('sha256').update(key).update(bytes).digest();
+}
 
 export interface IconCache {
 	get(key: string): Uint8Array | undefined | Promise<Uint8Array | undefined>;
@@ -108,7 +111,7 @@ export function createDiskCache (directory: string, options: DiskCacheOptions = 
 					if (!entry.isFile() || entry.size <= 32 || entry.size > maxBytes || Date.now() - entry.mtimeMs > maxAgeMs) return;
 					const record = await file.readFile();
 					const bytes = record.subarray(32);
-					if (digest(bytes) === record.subarray(0, 32).toString('hex')) return bytes;
+					if (checksum(key, bytes).equals(record.subarray(0, 32))) return bytes;
 					report(new Error(`Invalid Favigen cache entry: ${key}`));
 				} finally {
 					await file.close();
@@ -119,7 +122,7 @@ export function createDiskCache (directory: string, options: DiskCacheOptions = 
 		},
 		set (key, value) {
 			if (!validKey.test(key) || !maxBytes || value.byteLength + 32 > maxBytes) return;
-			const record = Buffer.concat([Buffer.from(digest(value), 'hex'), value]);
+			const record = Buffer.concat([checksum(key, value), value]);
 			const temp = join(root, `${key}.${randomUUID()}.tmp`);
 			pending = pending.catch(report).then(async () => {
 				try {
