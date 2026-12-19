@@ -65,11 +65,11 @@ async function renderPlane (source: PreparedSource, recipe: PlaneRecipe): Promis
 	});
 }
 
-async function queuedRender (source: PreparedSource, recipe: PlaneRecipe): Promise<Buffer> {
+async function queuedRender (id: string, source: PreparedSource, recipe: PlaneRecipe): Promise<Buffer> {
 	const vector = source.format === 'svg';
 	const scaledPixels = recipe.scaledWidth * recipe.scaledHeight;
 	if (!vector && scaledPixels > maxPixels) {
-		throw new RangeError('The requested cover crop would exceed the render pixel limit. Crop the source first.');
+		throw new RangeError(`${id}: the requested cover crop would exceed the render pixel limit. Crop the source first.`);
 	}
 	const inputPixels = vector
 		? recipe.visible.width * recipe.visible.height
@@ -81,7 +81,7 @@ async function queuedRender (source: PreparedSource, recipe: PlaneRecipe): Promi
 			+ 64 * (recipe.input.width + recipe.input.height + recipe.scaledWidth + recipe.scaledHeight)
 		: 0;
 	const bytes = sourceData(source).bytes.length + 8 * (inputPixels + recipe.width * recipe.height) + intermediateBytes;
-	return imageWork(bytes, () => renderPlane(source, recipe));
+	return imageWork(bytes, () => renderPlane(source, recipe), id);
 }
 
 function fromCache (
@@ -125,7 +125,7 @@ export async function renderIcon (plan: IconPlan, id: string, context: RenderCon
 	if (!target) throw new Error(`Unknown planned icon: ${id}`);
 	const cache = context.cache ?? memory;
 	const renderPlanes = () => Promise.all(target.planes.map(({ key, recipe }) =>
-		fromCache(cache, context, key, () => queuedRender(target.source, recipe))));
+		fromCache(cache, context, key, () => queuedRender(id, target.source, recipe))));
 	const { spec } = target;
 	const bytes = spec.mimeType === 'image/vnd.microsoft.icon'
 		? await fromCache(cache, context, spec.recipeKey, async () => {

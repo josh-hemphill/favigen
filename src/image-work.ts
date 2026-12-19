@@ -16,9 +16,9 @@ function resumeWaitingJobs (): void {
 }
 
 /** Share a concurrency limit and estimated decoded-image budget across probes and renders. */
-export async function imageWork<T> (bytes: number, operation: () => Promise<T>): Promise<T> {
+export async function imageWork<T> (bytes: number, operation: () => Promise<T>, target = 'Image processing'): Promise<T> {
 	if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > byteLimit) {
-		throw new RangeError('Image processing exceeds the working pixel budget. Try a smaller source or narrower crop.');
+		throw new RangeError(`${target} exceeds the 256 MiB working pixel budget. Try a smaller source or narrower crop.`);
 	}
 	await new Promise<void>((resume) => {
 		queue.push({ bytes, resume });

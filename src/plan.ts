@@ -1,3 +1,6 @@
+import { createRequire } from 'node:module';
+import svgPackage from '@jimp/wasm-svg/package.json' with { type: 'json' };
+import webpPackage from '@jimp/wasm-webp/package.json' with { type: 'json' };
 import { arch, platform, versions } from 'node:process';
 import jimpPackage from 'jimp/package.json' with { type: 'json' };
 import { digest, sourceData } from './source.js';
@@ -100,6 +103,14 @@ interface PlannedTarget {
 }
 
 const planned = new WeakMap<IconPlan, ReadonlyMap<string, PlannedTarget>>();
+// Resolve the decoder from its caller, even when a consumer has multiple versions.
+const webpRequire = createRequire(import.meta.resolve('@jimp/wasm-webp'));
+const resvgRequire = createRequire(import.meta.resolve('@resvg/resvg-wasm/index_bg.wasm'));
+const codecs = {
+	svg: [svgPackage.version, resvgRequire('./package.json').version],
+	webp: [webpPackage.version, webpRequire('@jsquash/webp/package.json').version],
+	png: [], jpeg: [],
+};
 const backend = [jimpPackage.version, versions.zlib, platform, arch];
 
 export function getTargets (plan: IconPlan): ReadonlyMap<string, PlannedTarget> {
@@ -110,6 +121,12 @@ export function getTargets (plan: IconPlan): ReadonlyMap<string, PlannedTarget> 
 
 function inUnitInterval (value: number): boolean {
 	return Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+// Ignore arithmetic noise at pixel boundaries without rounding real subpixel crops.
+function snapPixel (value: number): number {
+	const nearest = Math.round(value);
+	return Math.abs(value - nearest) <= 4 * Number.EPSILON * value ? nearest : value;
 }
 
 function cropRectangle (source: PreparedSource, options: RenderOptions): Rectangle {
@@ -129,14 +146,13 @@ function cropRectangle (source: PreparedSource, options: RenderOptions): Rectang
 	const x1 = bounds.left + (left + width) * bounds.width;
 	const y1 = bounds.top + (top + height) * bounds.height;
 	if (x1 <= x0 || y1 <= y0) throw new RangeError('Crop is too small to represent at source dimensions');
-	return source.format === 'svg'
-		? { left: x0, top: y0, width: x1 - x0, height: y1 - y0 }
-		: {
-			left: Math.floor(x0),
-			top: Math.floor(y0),
-			width: Math.ceil(x1) - Math.floor(x0),
-			height: Math.ceil(y1) - Math.floor(y0),
-		};
+	if (source.format === 'svg') return { left: x0, top: y0, width: x1 - x0, height: y1 - y0 };
+	const x = Math.floor(snapPixel(x0));
+	const y = Math.floor(snapPixel(y0));
+	const w = Math.ceil(snapPixel(x1)) - x;
+	const h = Math.ceil(snapPixel(y1)) - y;
+	if (!w || !h) throw new RangeError('Crop is too small to represent at source dimensions');
+	return { left: x, top: y, width: w, height: h };
 }
 
 function makePlane (input: Rectangle, side: number, target: Preset, options: RenderOptions): PlaneRecipe {
@@ -173,8 +189,8 @@ function makePlane (input: Rectangle, side: number, target: Preset, options: Ren
 		? Math.max(inner / input.width, inner / input.height)
 		: Math.min(contain, maskable ? (0.8 * side - Math.SQRT2) / Math.hypot(input.width, input.height) : contain);
 	const round = fit === 'cover' ? Math.ceil : Math.floor;
-	const scaledWidth = Math.max(1, round(input.width * scale));
-	const scaledHeight = Math.max(1, round(input.height * scale));
+	const scaledWidth = Math.max(1, round(snapPixel(input.width * scale)));
+	const scaledHeight = Math.max(1, round(snapPixel(input.height * scale)));
 	if (!Number.isSafeInteger(scaledWidth) || !Number.isSafeInteger(scaledHeight)) {
 		throw new RangeError('Crop is too small to scale to the target dimensions');
 	}
@@ -227,7 +243,7 @@ export function planIcons (source: PreparedSource, options: PlanOptions = {}): I
 		const input = cropRectangle(artwork, override);
 		const planes = preset.sides.map((side) => {
 			const recipe = makePlane(input, side, preset, override);
-			return { recipe, key: digest(JSON.stringify(['favigen-jimp-png-1', backend, artwork.id, recipe])) };
+			return { recipe, key: digest(JSON.stringify(['favigen-jimp-png-2', backend, codecs[artwork.format], artwork.id, recipe])) };
 		});
 		const sizes = Object.freeze(preset.sides.map((side) => Object.freeze({ width: side, height: side })));
 		const spec: IconSpec = Object.freeze({

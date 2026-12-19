@@ -38,6 +38,10 @@ Write or emit each icon's `bytes` through your build tool. In the example, repla
 
 Paths, byte arrays and array buffers are accepted. Raster sources can be static PNG, JPEG or WebP. SVG input supports self-contained vector artwork with outlined text and local references. Favigen checks vector visibility at the selected crop and target size, so a tiny mark in a large canvas can still render when you choose a tight crop. A target that would be blank raises an error. Export complex SVG artwork with filters, stylesheet blocks or embedded images to PNG if it is outside the supported subset.
 
+Source files are limited to 16 MiB and 32 million pixels, including the SVG viewport. Use a smaller SVG viewport for large vector art. Fractional viewBox dimensions are preserved. Convert artwork with an unsupported ICC profile to sRGB before importing.
+
+Rendering shares an estimated 256 MiB working memory budget. A large source can fit during preparation but exceed this limit for a particular target. If a target fails, reduce the input dimensions or crop the artwork before importing.
+
 ## Customize a specific role
 
 ```ts
@@ -58,8 +62,8 @@ const plan = planIcons(source, {
 ## Render and publish independently
 
 - `renderIcon(plan, id)` renders one icon. `renderIcons(plan, { ids })` renders a subset or the entire plan.
-- The default bounded memory cache reuses matching render recipes. Pass `createDiskCache(directory)` to reuse matching bytes across processes, or pass `cache: false` to bypass caching. ICO and PNG assets can share cached planes.
-- `bindIcons` strips the binary payload from the published records and attaches actual bundle names and URLs. Rebind the same rendered icons for each deployment or manifest location.
+- The default bounded memory cache reuses matching render recipes. Pass `createDiskCache(directory)` to reuse matching bytes across processes, or pass `cache: false` to bypass caching. ICO and PNG assets can share cached planes. Version 2.0.1 rebuilds old cache entries automatically.
+- `bindIcons` strips the binary payload from the published records and attaches actual bundle names and URLs. URLs for different bytes must differ before the fragment (`#`). Rebind the same rendered icons for each deployment or manifest location.
 - `manifestIcons(publication)` builds app icon entries for your manifest provider. `buildBasicManifest(publication, options)` returns an optional basic manifest payload. The caller owns file emission and the manifest link. Use `manifestUrl` and `urlStyle: 'relative'` for links relative to a nested manifest, and set `appUrl` when the app and asset deployment bases differ.
 
 The draft `Favigen` class and one-shot `favigen(source, options)` entry point remain available. The legacy image hook uses Jimp 2 and accepts positional `resize` and `contain`, along with `getBufferAsync`, `getWidth`, and `getHeight`. See the [Jimp 2 migration guide](https://jimp-dev.github.io/jimp/guides/migrate-to-v2/) for other image methods. Use the staged API for SVG and incremental rendering. See the [design proposal](docs/favigen-design.md) for the Vite adapter and validation plan.

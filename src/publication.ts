@@ -28,6 +28,11 @@ function validateUrl (value: string): string {
 	return url.href;
 }
 
+// Fragments are client-side only. Keep them in output but not in fetch identity.
+function fetchKey (url: string): string {
+	return url.split('#', 1)[0];
+}
+
 function unboundUrlKey (value: string): string {
 	const resolved = validateUrl(value);
 	if (absoluteHttpUrl.test(value)) return `absolute:${resolved}`;
@@ -50,7 +55,7 @@ export function bindIcons (
 		if (!binding || ids.has(icon.id)) throw new Error(`Missing or duplicate icon binding: ${icon.id}`);
 		const { outputFileName, url } = binding;
 		if (!validOutputName(outputFileName)) throw new Error(`Invalid emitted filename: ${outputFileName}`);
-		const href = unboundUrlKey(url);
+		const href = fetchKey(unboundUrlKey(url));
 		const nameKey = outputFileName.toLowerCase();
 		if ((names.has(nameKey) && names.get(nameKey) !== icon.digest)
 			|| (urls.has(href) && urls.get(href) !== icon.digest)) {
@@ -125,10 +130,11 @@ export function manifestIcons (publication: IconPublication, options: ManifestIc
 		if (icon.role !== 'app') continue;
 		const resolved = manifest && new URL(icon.url, manifest);
 		const physical = resolved?.href ?? unboundUrlKey(icon.url);
-		if (urls.has(physical) && urls.get(physical) !== icon.digest) {
+		const request = fetchKey(physical);
+		if (urls.has(request) && urls.get(request) !== icon.digest) {
 			throw new Error(`Conflicting published icons at ${physical}`);
 		}
-		urls.set(physical, icon.digest);
+		urls.set(request, icon.digest);
 
 		const src = manifest && resolved && options.urlStyle === 'relative' ? relativeToManifest(resolved, manifest) : icon.url;
 		const purpose = icon.purpose ?? 'any';

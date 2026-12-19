@@ -75,6 +75,7 @@ jobs:
                   scratch=$(mktemp -d)
                   cp scripts/check-consumer.mjs "$scratch/"
                   npm install --prefix "$scratch" --engine-strict --omit=optional --ignore-scripts --no-audit --no-fund "$PWD"/artifacts/*.tgz
+                  test -z "$(find "$scratch/node_modules" -name '*.node' -print -quit)"
                   node "$scratch/check-consumer.mjs"
             - name: Checksum the package
               if: runner.os == 'Linux' && matrix.node-version == 24
