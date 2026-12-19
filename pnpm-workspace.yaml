@@ -1,6 +1,5 @@
 onlyBuiltDependencies:
   - '@parcel/watcher'
-  - sharp
 
 # Development tools currently pull in releases below the patched ranges.
 overrides:

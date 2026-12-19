@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
-import sharp from 'sharp';
+import { maxPixels, readRaster, svgDimensions } from './image-codecs.js';
 import { imageWork } from './image-work.js';
+import { inspectRaster } from './raster-input.js';
 
-export const maxPixels = 32_000_000;
 const maxSourceBytes = 16 * 1024 * 1024;
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const svgElements = new Set([
@@ -112,17 +112,15 @@ function parseSvg (xml: string) {
 	return root;
 }
 
-async function alphaBounds (bytes: Buffer): Promise<Rectangle> {
-	const { data, info } = await sharp(bytes, { limitInputPixels: maxPixels })
-		.autoOrient().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-	let left = info.width;
-	let top = info.height;
+function alphaBounds ({ data, width, height }: { data: Buffer; width: number; height: number }): Rectangle {
+	let left = width;
+	let top = height;
 	let right = -1;
 	let bottom = -1;
 
-	for (let y = 0; y < info.height; y++) {
-		for (let x = 0; x < info.width; x++) {
-			if (data[(y * info.width + x) * info.channels + info.channels - 1] === 0) continue;
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			if (data[(y * width + x) * 4 + 3] === 0) continue;
 			left = Math.min(left, x);
 			top = Math.min(top, y);
 			right = Math.max(right, x);
@@ -143,14 +141,15 @@ function svgCandidate (bytes: Buffer): boolean {
 	return bytes[start] === 0x3c;
 }
 
-function supportedRasterHeader (bytes: Buffer): boolean {
-	return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-		|| (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
-		|| (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP');
+function assertDimensions (width: number, height: number): void {
+	if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+		|| width <= 0 || height <= 0 || width * height > maxPixels) {
+		throw new Error('Invalid source dimensions');
+	}
 }
 
-export function assertVisible (pixels: Buffer, channels: number): void {
-	for (let index = channels - 1; index < pixels.length; index += channels) {
+export function assertVisible (pixels: Buffer): void {
+	for (let index = 3; index < pixels.length; index += 4) {
 		if (pixels[index] !== 0) return;
 	}
 	throw new Error('Artwork is fully transparent in this viewport. Try a tighter crop, smoother resampling, or alternate artwork.');
@@ -164,51 +163,36 @@ export async function prepareSource (input: IconSource): Promise<PreparedSource>
 		if (!bytes.length) throw new Error('Source is empty');
 
 		const svg = svgCandidate(bytes) ? parseSvg(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) : undefined;
-		if (!svg && !supportedRasterHeader(bytes)) throw new Error('Expected a static SVG, PNG, JPEG, or WebP image');
-
-		const serializer = new XMLSerializer();
-		const validated = svg ? Buffer.from(serializer.serializeToString(svg)) : bytes;
-		const metadata = await imageWork(validated.length, () => sharp(validated, { limitInputPixels: maxPixels }).metadata());
-		const { format, pages, autoOrient, hasAlpha } = metadata;
-		if (format !== 'png' && format !== 'svg' && format !== 'jpeg' && format !== 'webp') {
-			throw new Error('Expected a static SVG, PNG, JPEG, or WebP image');
-		}
-		if (format === 'svg' && !svg) throw new Error('SVG must be self-contained UTF-8 XML');
-		if ((pages ?? 1) > 1 || (format === 'png' && isAnimatedPng(bytes))) {
-			throw new Error('Animated images are unsupported');
-		}
-		const { width, height } = autoOrient;
-		if (!width || !height || width * height > maxPixels) throw new Error('Invalid source dimensions');
+		const id = digest(bytes);
 		if (svg) {
+			const serializer = new XMLSerializer();
+			const markup = serializer.serializeToString(svg);
+			const { width, height } = await imageWork(Buffer.byteLength(markup), () => svgDimensions(markup));
+			assertDimensions(width, height);
 			svg.setAttribute('width', String(width));
 			svg.setAttribute('height', String(height));
 			svg.removeAttribute('x');
 			svg.removeAttribute('y');
+			// The vector artwork's visibility depends on the selected crop and target size.
+			const source = Object.freeze({ id, format: 'svg', width, height, hasAlpha: true } as const);
+			prepared.set(source, { bytes, svg: serializer.serializeToString(svg) });
+			return source;
 		}
-		// Visibility of vector artwork is evaluated at the chosen crop and target size.
-		const svgMarkup = svg ? serializer.serializeToString(svg) : undefined;
-		let bounds;
-		if (!svgMarkup) {
-			// Metadata can succeed on incomplete raster files. Validate that the pixels decode.
-			bounds = await imageWork(bytes.length + width * height * 8, async () => {
-				if (hasAlpha) return alphaBounds(bytes);
-				await sharp(bytes, { limitInputPixels: maxPixels }).stats();
-			});
-		}
-		const source = Object.freeze({ id: digest(bytes), format, width, height, hasAlpha });
-		prepared.set(source, { bytes, svg: svgMarkup, alphaBounds: bounds });
-		return source;
+
+		const metadata = inspectRaster(bytes);
+		assertDimensions(metadata.width, metadata.height);
+		return await imageWork(bytes.length + metadata.width * metadata.height * 8, async () => {
+			// Validate the entire raster, and use the decoded dimensions after EXIF orientation.
+			const image = await readRaster(bytes, metadata.format);
+			const { width, height } = image;
+			assertDimensions(width, height);
+			const { format, hasAlpha } = metadata;
+			const source = Object.freeze({ id, format, width, height, hasAlpha });
+			const bounds = hasAlpha ? alphaBounds(image.bitmap) : undefined;
+			prepared.set(source, { bytes, alphaBounds: bounds });
+			return source;
+		});
 	} catch (cause) {
 		throw new Error(`Could not prepare ${label}: ${(cause as Error).message}`, { cause });
 	}
-}
-
-function isAnimatedPng (bytes: Buffer): boolean {
-	for (let offset = 8; offset + 12 <= bytes.length;) {
-		const type = bytes.toString('ascii', offset + 4, offset + 8);
-		if (type === 'acTL') return true;
-		if (type === 'IDAT') return false;
-		offset += bytes.readUInt32BE(offset) + 12;
-	}
-	return false;
 }

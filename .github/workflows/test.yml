@@ -46,34 +46,31 @@ jobs:
                   pnpm run test:spelling
             - run: mkdir artifacts
             - run: pnpm pack --pack-destination artifacts
-            - run: node --input-type=module -e "import { prepareSource } from 'favigen'; if (typeof prepareSource !== 'function') process.exit(1)"
-            - run: node -e "if (typeof require('favigen').prepareSource !== 'function') process.exit(1)"
+            - run: node --input-type=module -e "import { prepareSource } from '@jo-hemphill/favigen'; if (typeof prepareSource !== 'function') process.exit(1)"
             - name: Smoke-test pnpm and npm consumers of the tarball
               if: runner.os == 'Linux' && matrix.node-version == 24
               shell: bash
               run: |
                   scratch=$(mktemp -d)
-                  sharp_version=$(node -p 'require("./package.json").dependencies.sharp')
                   package=("$PWD"/artifacts/*.tgz)
                   mkdir "$scratch/pnpm" "$scratch/npm"
-                  pnpm --dir "$scratch/pnpm" add --no-optional --ignore-scripts "${package[0]}" "@img/sharp-wasm32@$sharp_version"
-                  npm install --prefix "$scratch/npm" --omit=optional --ignore-scripts --no-audit --no-fund "${package[0]}" "@img/sharp-wasm32@$sharp_version"
+                  pnpm --dir "$scratch/pnpm" add --no-optional --ignore-scripts "${package[0]}"
+                  npm install --prefix "$scratch/npm" --omit=optional --ignore-scripts --no-audit --no-fund "${package[0]}"
                   for consumer in "$scratch/pnpm" "$scratch/npm"; do
                     cd "$consumer"
+                    test -z "$(find node_modules -name '*.node' -print -quit)"
                     node --input-type=module <<'NODE'
                   import assert from 'node:assert/strict';
                   import { createRequire } from 'node:module';
-                  import { planIcons, prepareSource, renderIcons } from 'favigen';
+                  import { planIcons, prepareSource, renderIcons } from '@jo-hemphill/favigen';
                   const require = createRequire(import.meta.url);
-                  assert.equal(require('favigen').prepareSource, prepareSource);
-                  const sharp = createRequire(require.resolve('favigen'))('sharp');
-                  assert.ok(sharp.versions.emscripten, 'Expected the WebAssembly renderer');
+                  assert.throws(() => require('@jo-hemphill/favigen'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
                   const art = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>');
                   const icons = await renderIcons(planIcons(await prepareSource(art), { ids: ['favicon.ico', 'favicon.32'] }));
                   const ico = Buffer.from(icons[0].bytes);
                   assert.equal(ico.readUInt16LE(2), 1);
                   assert.equal(ico.readUInt16LE(4), 3);
-                  assert.equal((await sharp(icons[1].bytes).metadata()).width, 32);
+                  assert.equal(Buffer.from(icons[1].bytes).readUInt32BE(16), 32);
                   NODE
                   done
             - name: Checksum the package

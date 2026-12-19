@@ -1,6 +1,6 @@
 {
-	"name": "favigen",
-	"version": "1.2.1",
+	"name": "@jo-hemphill/favigen",
+	"version": "2.0.0",
 	"description": "Library-first favicon and web app icon generator for bundlers and other integrating applications.",
 	"type": "module",
 	"scripts": {
@@ -8,8 +8,8 @@
 		"prepack": "node scripts/build.mjs",
 		"prepublishOnly": "pnpm test",
 		"test": "pnpm run typecheck && pnpm run test:unit",
-		"test:unit": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config config/jest.config.cjs --runInBand --coverage",
-		"watch:test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config config/jest.config.cjs --watch",
+		"test:unit": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config config/jest.config.mjs --runInBand --coverage",
+		"watch:test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config config/jest.config.mjs --watch",
 		"typecheck": "tsc --noEmit",
 		"lint": "eslint src",
 		"test:lint": "eslint src",
@@ -60,30 +60,29 @@
 		"README.md",
 		"docs/favigen-design.md"
 	],
-	"main": "./dist/cjs/index.js",
-	"module": "./dist/index.js",
 	"exports": {
 		".": {
 			"import": {
 				"types": "./dist/index.d.ts",
 				"default": "./dist/index.js"
-			},
-			"require": {
-				"types": "./dist/cjs/index.d.ts",
-				"default": "./dist/cjs/index.js"
 			}
 		}
 	},
 	"dependencies": {
-		"jimp": "^1.7.0",
-		"xmlbuilder2": "^4.0.3",
-		"sharp": "0.35.5",
+		"@jimp/core": "2.1.0",
+		"@jimp/wasm-svg": "2.1.0",
+		"@jimp/wasm-webp": "2.1.0",
+		"@resvg/resvg-wasm": "2.6.2",
 		"@xmldom/xmldom": "^0.9.12",
-		"subslate": "^1.0.0"
+		"image-size": "^2.1.0",
+		"jimp": "2.1.0",
+		"subslate": "^1.0.0",
+		"xmlbuilder2": "^4.0.3"
 	},
 	"types": "./dist/index.d.ts",
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
+		"@jest/globals": "^30.5.2",
 		"@types/jest": "^30.0.0",
 		"@types/node": "^22.20.5",
 		"cspell": "^10.5.2",
@@ -97,6 +96,10 @@
 	},
 	"engines": {
 		"node": ">=22.12.0"
+	},
+	"publishConfig": {
+		"access": "public",
+		"registry": "https://registry.npmjs.org/"
 	},
 	"packageManager": "pnpm@10.34.9"
 }

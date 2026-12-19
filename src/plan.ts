@@ -1,5 +1,5 @@
-import { arch, platform } from 'node:process';
-import sharp from 'sharp';
+import { arch, platform, versions } from 'node:process';
+import jimpPackage from 'jimp/package.json' with { type: 'json' };
 import { digest, sourceData } from './source.js';
 import type { PreparedSource, Rectangle } from './source.js';
 import { validOutputName } from './utils.js';
@@ -100,7 +100,7 @@ interface PlannedTarget {
 }
 
 const planned = new WeakMap<IconPlan, ReadonlyMap<string, PlannedTarget>>();
-const backend = [platform, arch, Object.entries(sharp.versions).sort(([a], [b]) => a.localeCompare(b))];
+const backend = [jimpPackage.version, versions.zlib, platform, arch];
 
 export function getTargets (plan: IconPlan): ReadonlyMap<string, PlannedTarget> {
 	const targets = planned.get(plan);
@@ -227,7 +227,7 @@ export function planIcons (source: PreparedSource, options: PlanOptions = {}): I
 		const input = cropRectangle(artwork, override);
 		const planes = preset.sides.map((side) => {
 			const recipe = makePlane(input, side, preset, override);
-			return { recipe, key: digest(JSON.stringify(['favigen-png-2', backend, artwork.id, recipe])) };
+			return { recipe, key: digest(JSON.stringify(['favigen-jimp-png-1', backend, artwork.id, recipe])) };
 		});
 		const sizes = Object.freeze(preset.sides.map((side) => Object.freeze({ width: side, height: side })));
 		const spec: IconSpec = Object.freeze({

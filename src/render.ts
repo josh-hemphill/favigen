@@ -1,11 +1,13 @@
-import sharp from 'sharp';
+import { Jimp, JimpMime, PNGColorType, ResizeStrategy } from 'jimp';
+import type { JimpInstance } from 'jimp';
 import { createMemoryCache, notifyCacheError } from './cache.js';
 import type { CacheErrorHandler, IconCache } from './cache.js';
 import { encodeIco } from './ico.js';
+import { maxPixels, rasterizeSvg, readRaster } from './image-codecs.js';
 import { imageWork } from './image-work.js';
 import { getTargets } from './plan.js';
 import type { IconPlan, IconSpec, PlaneRecipe } from './plan.js';
-import { assertVisible, digest, maxPixels, sourceData } from './source.js';
+import { assertVisible, digest, sourceData } from './source.js';
 import type { PreparedSource } from './source.js';
 
 export interface RenderedIcon extends IconSpec {
@@ -30,46 +32,55 @@ const inFlight = new WeakMap<IconCache, Map<string, Promise<Buffer>>>();
 async function renderPlane (source: PreparedSource, recipe: PlaneRecipe): Promise<Buffer> {
 	const data = sourceData(source);
 	const { input, visible, scaledWidth, scaledHeight } = recipe;
-	let image;
-	if (data.svg) {
+	let image: JimpInstance;
+	if (source.format === 'svg') {
 		const xScale = scaledWidth / input.width;
 		const yScale = scaledHeight / input.height;
 		const transform = [xScale, 0, 0, yScale, -input.left * xScale - visible.left, -input.top * yScale - visible.top].join(' ');
 		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${visible.width}" height="${visible.height}"><g transform="matrix(${transform})">${data.svg}</g></svg>`;
-		image = sharp(Buffer.from(svg), { limitInputPixels: maxPixels });
+		image = await rasterizeSvg(svg);
 	} else {
-		if (scaledWidth * scaledHeight > maxPixels) {
-			throw new RangeError('The requested cover crop would exceed the render pixel limit. Crop the source first.');
+		image = await readRaster(data.bytes, source.format);
+		image.crop({ x: input.left, y: input.top, w: input.width, h: input.height });
+		image.toColorSpace('srgb');
+		if (input.width !== scaledWidth || input.height !== scaledHeight) {
+			image.resize({
+				w: scaledWidth, h: scaledHeight,
+				mode: recipe.kernel === 'nearest' ? ResizeStrategy.NEAREST_NEIGHBOR : ResizeStrategy.LANCZOS,
+			});
 		}
-		image = sharp(data.bytes, { limitInputPixels: maxPixels }).autoOrient()
-			.extract(input)
-			.resize(scaledWidth, scaledHeight, { fit: 'fill', kernel: recipe.kernel, fastShrinkOnLoad: false });
-		if (visible.width !== scaledWidth || visible.height !== scaledHeight) image.extract(visible);
+		if (visible.width !== scaledWidth || visible.height !== scaledHeight) {
+			image.crop({ x: visible.left, y: visible.top, w: visible.width, h: visible.height });
+		}
 	}
-	const { data: pixels, info } = await image.toColourspace('srgb').ensureAlpha()
-		.raw().toBuffer({ resolveWithObject: true });
-	assertVisible(pixels, info.channels);
+	assertVisible(image.bitmap.data);
 
-	const canvas = sharp({
-		create: {
-			width: recipe.width, height: recipe.height, channels: 4,
-			background: recipe.background === 'transparent' ? { r: 0, g: 0, b: 0, alpha: 0 } : recipe.background,
-		},
-	}).composite([{
-		input: pixels,
-		raw: { width: info.width, height: info.height, channels: 4 },
-		left: recipe.left,
-		top: recipe.top,
-	}]);
-	if (recipe.background !== 'transparent') canvas.removeAlpha();
-	return canvas.png().toBuffer();
+	const transparent = recipe.background === 'transparent';
+	const canvas = new Jimp({
+		width: recipe.width, height: recipe.height, color: transparent ? 0 : recipe.background,
+	});
+	canvas.composite(image, recipe.left, recipe.top);
+	return canvas.getBuffer(JimpMime.png, {
+		colorType: transparent ? PNGColorType.COLOR_ALPHA : PNGColorType.COLOR,
+	});
 }
 
-function queuedRender (source: PreparedSource, recipe: PlaneRecipe): Promise<Buffer> {
-	const inputPixels = source.format === 'svg'
+async function queuedRender (source: PreparedSource, recipe: PlaneRecipe): Promise<Buffer> {
+	const vector = source.format === 'svg';
+	const scaledPixels = recipe.scaledWidth * recipe.scaledHeight;
+	if (!vector && scaledPixels > maxPixels) {
+		throw new RangeError('The requested cover crop would exceed the render pixel limit. Crop the source first.');
+	}
+	const inputPixels = vector
 		? recipe.visible.width * recipe.visible.height
-		: source.width * source.height + recipe.scaledWidth * recipe.scaledHeight;
-	const bytes = sourceData(source).bytes.length + 8 * (inputPixels + recipe.width * recipe.height);
+		: source.width * source.height + scaledPixels;
+	const resizing = !vector && (recipe.input.width !== recipe.scaledWidth || recipe.input.height !== recipe.scaledHeight);
+	// Lanczos keeps a four-channel Float32 buffer between its horizontal and vertical passes.
+	const intermediateBytes = resizing && recipe.kernel === 'lanczos3'
+		? 16 * recipe.scaledWidth * recipe.input.height
+			+ 64 * (recipe.input.width + recipe.input.height + recipe.scaledWidth + recipe.scaledHeight)
+		: 0;
+	const bytes = sourceData(source).bytes.length + 8 * (inputPixels + recipe.width * recipe.height) + intermediateBytes;
 	return imageWork(bytes, () => renderPlane(source, recipe));
 }
 
@@ -120,8 +131,10 @@ export async function renderIcon (plan: IconPlan, id: string, context: RenderCon
 		? await fromCache(cache, context, spec.recipeKey, async () => {
 			const planes = await renderPlanes();
 			// ICO PNG frames require an alpha channel, even on an opaque canvas.
-			const frames = await Promise.all(planes.map((plane, index) =>
-				target.planes[index].recipe.background === 'transparent' ? plane : sharp(plane).ensureAlpha().png().toBuffer()));
+			const frames = await Promise.all(planes.map(async (plane, index) => {
+				if (target.planes[index].recipe.background === 'transparent') return plane;
+				return (await Jimp.fromBuffer(plane)).getBuffer(JimpMime.png, { colorType: PNGColorType.COLOR_ALPHA });
+			}));
 			return encodeIco(frames);
 		})
 		: (await renderPlanes())[0];
