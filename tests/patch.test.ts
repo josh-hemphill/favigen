@@ -39,6 +39,14 @@ it('preserves fractional SVG viewports and keeps the size ceiling', async () => 
 	await expect(prepareSource(solidSvg('6000 6000'))).rejects.toThrow(/32 megapixels/);
 });
 
+it.each(['100%', '100.0%', '50%', '1e2%'])('preserves proportional SVG dimensions at %s', async size => {
+	const artwork = solidSvg('10.4 5.1', `width="${size}" height="${size}"`);
+	const source = await prepareSource(artwork);
+	expect(source.width).toBeCloseTo(10.4 * parseFloat(size) / 100);
+	expect(source.height).toBeCloseTo(5.1 * parseFloat(size) / 100);
+	expect(await favicon(artwork)).toEqual(await favicon(solidSvg('104 51')));
+});
+
 it('rejects unsupported grayscale ICC at preparation with remediation', async () => {
 	// 2x2 gray PNG with a LittleCMS D50 gamma 2.2 grayscale profile.
 	await expect(prepareSource('tests/gray-icc.png')).rejects.toThrow(/ICC.*sRGB/);

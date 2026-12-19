@@ -147,8 +147,14 @@ function svgViewport (svg: ReturnType<typeof parseSvg>, measured: { width: numbe
 	const box = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
 	const dimension = (axis: 'width' | 'height', index: number) => {
 		const raw = svg.getAttribute(axis)?.trim();
-		if ((!raw || raw === '100%') && box?.length === 4) return box[index];
-		if (raw && /^[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px)?$/i.test(raw)) return parseFloat(raw);
+		const extent = box?.length === 4 ? box[index] : undefined;
+		if (!raw) return extent ?? measured[axis];
+		const length = /^([+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|%)?$/i.exec(raw);
+		if (length) {
+			const value = Number(length[1]);
+			if (length[2] !== '%') return value;
+			if (extent !== undefined) return extent * (value / 100);
+		}
 		return measured[axis];
 	};
 	const width = dimension('width', 2);
